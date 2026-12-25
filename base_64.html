@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Base64 Encoder/Decoder (Files)</title>
+    <style>
+        body { font-family: sans-serif; max-width: 600px; margin: 30px auto; }
+        textarea { width: 100%; height: 120px; padding: 10px; margin: 10px 0; box-sizing: border-box; }
+        button { padding: 10px 20px; margin-right: 8px; }
+        #fileInput { margin-bottom: 10px; }
+        #previewArea {
+            margin-top: 16px;
+            padding: 12px;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            display: none;
+        }
+        #previewContent img,
+        #previewContent video,
+        #previewContent audio {
+            max-width: 100%;
+            display: block;
+            margin-bottom: 10px;
+        }
+        #previewContent pre {
+            background: #f5f5f5;
+            padding: 10px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            word-break: break-word;
+            margin-bottom: 10px;
+        }
+        #downloadBtn {
+            background: #1a73e8;
+            color: #fff;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        #downloadBtn:hover {
+            background: #1558b0;
+        }
+    </style>
+</head>
+<body>
+    <h2>Base64 Encoder/Decoder (Files)</h2>
+    <input type="file" id="fileInput" accept="image/*,audio/*,video/*">
+    <textarea id="input" placeholder="Enter text or base64 data"></textarea>
+    <button onclick="encode()">Encode</button>
+    <button onclick="decode()">Decode</button>
+    <textarea id="output" readonly placeholder="Result will appear here"></textarea>
+
+    <div id="previewArea">
+        <div id="previewContent"></div>
+        <button id="downloadBtn" type="button">ダウンロード</button>
+    </div>
+
+    <script>
+        let currentObjectUrl = null;
+
+        function uint8ToBase64(bytes) {
+            const chunkSize = 0x8000;
+            let binary = '';
+            for (let i = 0; i < bytes.length; i += chunkSize) {
+                const chunk = bytes.subarray(i, i + chunkSize);
+                binary += String.fromCharCode.apply(null, chunk);
+            }
+            return btoa(binary);
+        }
+
+        function detectMimeType(bytes) {
+            // PNG
+            if (bytes.length >= 8 &&
+                bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47) {
+                return 'image/png';
+            }
+            // JPEG
+            if (bytes.length >= 3 &&
+                bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF) {
+                return 'image/jpeg';
+            }
+            // GIF
+            if (bytes.length >= 6 &&
+                bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) {
+                return 'image/gif';
+            }
+            // WebP
+            if (bytes.length >= 12 &&
+                bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+                bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) {
+                return 'image/webp';
+            }
+            // MP3 (ID3 or frame sync)
+            if ((bytes.length >= 3 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) ||
+                (bytes.length >= 2 && bytes[0] === 0xFF && (bytes[1] & 0xE0) === 0xE0)) {
+                return 'audio/mpeg';
+            }
+            // MP4 (ftyp)
+            if (bytes.length >= 8 &&
+                bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) {
+                return 'video/mp4';
+            }
+            return 'application/octet-stream';
+        }
+
+        function extensionFromMime(mime) {
+            const map = {
+                'image/png': 'png',
+                'image/jpeg': 'jpg',
+                'image/gif': 'gif',
+                'image/webp': 'webp',
+                'audio/mpeg': 'mp3',
+                'video/mp4': 'mp4',
+                'text/plain': 'txt'
+            };
+            return map[mime] || 'bin';
+        }
+
+        function encode() {
+            const fileInput = document.getElementById('fileInput');
+            const input = document.getElementById('input').value;
+
+            if (fileInput.files.length > 0) {
+                const file = fileInput.files[0];
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    try {
+                        const bytes = new Uint8Array(e.target.result);
+                        document.getElementById('output').value = uint8ToBase64(bytes);
+                    } catch (err) {
+                        alert("Failed to encode file");
+                    }
+                };
+                reader.onerror = function() {
+                    alert("Failed to read file");
+                };
+                reader.readAsArrayBuffer(file);
+            } else {
+                try {
+                    const bytes = new TextEncoder().encode(input);
+                    document.getElementById('output').value = uint8ToBase64(bytes);
+                } catch (e) {
+                    alert("Invalid input for encoding");
+                }
+            }
+        }
+
+        function decode() {
+            const rawInput = document.getElementById('input').value.trim();
+            const previewArea = document.getElementById('previewArea');
+            const previewContent = document.getElementById('previewContent');
+            const downloadBtn = document.getElementById('downloadBtn');
+
+            let mimeType = '';
+            let base64 = rawInput;
+
+            if (rawInput.startsWith('data:') && rawInput.includes(',')) {
+                const header = rawInput.split(',')[0];
+                base64 = rawInput.split(',')[1];
+                const match = header.match(/^data:([^;]+);base64$/i);
+                if (match) {
+                    mimeType = match[1];
+                }
+            }
+
+            try {
+                const binary = atob(base64);
+                const bytes = new Uint8Array(binary.length);
+                for (let i = 0; i < binary.length; i++) {
+                    bytes[i] = binary.charCodeAt(i);
+                }
+
+                if (!mimeType) {
+                    mimeType = detectMimeType(bytes);
+                }
+
+                if (currentObjectUrl) {
+                    URL.revokeObjectURL(currentObjectUrl);
+                    currentObjectUrl = null;
+                }
+
+                const blob = new Blob([bytes], { type: mimeType });
+                const url = URL.createObjectURL(blob);
+                currentObjectUrl = url;
+
+                previewContent.innerHTML = '';
+
+                if (mimeType.startsWith('image/')) {
+                    const img = document.createElement('img');
+                    img.src = url;
+                    img.alt = 'Decoded preview';
+                    previewContent.appendChild(img);
+                } else if (mimeType.startsWith('video/')) {
+                    const video = document.createElement('video');
+                    video.src = url;
+                    video.controls = true;
+                    previewContent.appendChild(video);
+                } else if (mimeType.startsWith('audio/')) {
+                    const audio = document.createElement('audio');
+                    audio.src = url;
+                    audio.controls = true;
+                    previewContent.appendChild(audio);
+                } else {
+                    const pre = document.createElement('pre');
+                    pre.textContent = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+                    previewContent.appendChild(pre);
+                    if (mimeType === 'application/octet-stream') {
+                        mimeType = 'text/plain';
+                    }
+                }
+
+                const ext = extensionFromMime(mimeType);
+                downloadBtn.onclick = function() {
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `decoded_file.${ext}`;
+                    a.click();
+                };
+
+                previewArea.style.display = 'block';
+            } catch (e) {
+                alert("Invalid input for decoding");
+            }
+        }
+    </script>
+</body>
+</html>
