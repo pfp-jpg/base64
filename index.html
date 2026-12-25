@@ -8,6 +8,7 @@
         textarea { width: 100%; height: 120px; padding: 10px; margin: 10px 0; box-sizing: border-box; }
         button { padding: 10px 20px; margin-right: 8px; }
         #fileInput { margin-bottom: 10px; }
+        #statusMsg { margin: 8px 0; font-size: 14px; color: #b00020; min-height: 20px; }
         #previewArea {
             margin-top: 16px;
             padding: 12px;
@@ -45,6 +46,7 @@
 <body>
     <h2>Base64 Encoder/Decoder (Files)</h2>
     <input type="file" id="fileInput" accept="image/*,audio/*,video/*">
+    <div id="statusMsg">上限: 25MB</div>
     <textarea id="input" placeholder="Enter text or base64 data"></textarea>
     <button onclick="encode()">Encode</button>
     <button onclick="decode()">Decode</button>
@@ -56,7 +58,41 @@
     </div>
 
     <script>
+        const MAX_FILE_BYTES = 25 * 1024 * 1024; // 25MB
         let currentObjectUrl = null;
+
+        const fileInputEl = document.getElementById('fileInput');
+        const statusMsgEl = document.getElementById('statusMsg');
+
+        function formatMB(bytes) {
+            return (bytes / (1024 * 1024)).toFixed(2) + 'MB';
+        }
+
+        function checkFileSize(file) {
+            if (!file) return true;
+            if (file.size > MAX_FILE_BYTES) {
+                const msg = `ファイルサイズ（${formatMB(file.size)}）が上限の25MBを超えています。`;
+                statusMsgEl.style.color = '#b00020';
+                statusMsgEl.textContent = msg;
+                alert(msg);
+                return false;
+            }
+            statusMsgEl.style.color = '#2e7d32';
+            statusMsgEl.textContent = `選択中: ${file.name}（${formatMB(file.size)} / 上限25MB）`;
+            return true;
+        }
+
+        fileInputEl.addEventListener('change', function() {
+            const file = fileInputEl.files[0];
+            if (!file) {
+                statusMsgEl.style.color = '#555';
+                statusMsgEl.textContent = '上限: 25MB';
+                return;
+            }
+            if (!checkFileSize(file)) {
+                fileInputEl.value = '';
+            }
+        });
 
         function uint8ToBase64(bytes) {
             const chunkSize = 0x8000;
@@ -69,33 +105,27 @@
         }
 
         function detectMimeType(bytes) {
-            // PNG
             if (bytes.length >= 8 &&
                 bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4E && bytes[3] === 0x47) {
                 return 'image/png';
             }
-            // JPEG
             if (bytes.length >= 3 &&
                 bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF) {
                 return 'image/jpeg';
             }
-            // GIF
             if (bytes.length >= 6 &&
                 bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) {
                 return 'image/gif';
             }
-            // WebP
             if (bytes.length >= 12 &&
                 bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
                 bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) {
                 return 'image/webp';
             }
-            // MP3 (ID3 or frame sync)
             if ((bytes.length >= 3 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) ||
                 (bytes.length >= 2 && bytes[0] === 0xFF && (bytes[1] & 0xE0) === 0xE0)) {
                 return 'audio/mpeg';
             }
-            // MP4 (ftyp)
             if (bytes.length >= 8 &&
                 bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) {
                 return 'video/mp4';
@@ -117,11 +147,14 @@
         }
 
         function encode() {
-            const fileInput = document.getElementById('fileInput');
             const input = document.getElementById('input').value;
 
-            if (fileInput.files.length > 0) {
-                const file = fileInput.files[0];
+            if (fileInputEl.files.length > 0) {
+                const file = fileInputEl.files[0];
+                if (!checkFileSize(file)) {
+                    return;
+                }
+
                 const reader = new FileReader();
                 reader.onload = function(e) {
                     try {
